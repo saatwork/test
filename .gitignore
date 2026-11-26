@@ -1,0 +1,6 @@
+node_modules/
+geo/
+*.db
+*.db-shm
+*.db-wal
+.admin-key

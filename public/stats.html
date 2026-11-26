@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Link Analytics</title>
+  <style>
+    :root {
+      --bg: #f7f7f5; --surface: #fff; --border: #e4e4e0; --text: #1d1d1b; --muted: #6b6b66;
+      --bar: #3b6fd8; --bar-track: #eceef3; --accent: #3b6fd8;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #141413; --surface: #1e1e1c; --border: #33332f; --text: #ececea; --muted: #a0a09a;
+              --bar: #6f97ec; --bar-track: #2a2d34; --accent: #8aaaf0; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, sans-serif; }
+    main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+    a { color: var(--accent); }
+    header { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; margin-bottom: 16px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    h2 { font-size: 15px; margin: 0 0 12px; }
+    .muted { color: var(--muted); }
+    .share { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .share code { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 13px; word-break: break-all; }
+    button, .btn { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; text-decoration: none; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .tile, .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .tile .label { color: var(--muted); font-size: 12px; }
+    .tile .value { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .tile .sub { color: var(--muted); font-size: 12px; }
+    .panel { margin-bottom: 16px; overflow-x: auto; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; margin-bottom: 16px; }
+    .grid .panel { margin-bottom: 0; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    td { padding: 7px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    tr:last-child td { border-bottom: 0; }
+    .num { text-align: right; }
+    .barcell { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+    .bar { flex: 1; height: 8px; background: var(--bar-track); border-radius: 4px; overflow: hidden; }
+    .bar > span { display: block; height: 100%; background: var(--bar); border-radius: 0 4px 4px 0; }
+    .barcell .n { min-width: 72px; text-align: right; }
+    .empty { color: var(--muted); padding: 40px 16px; text-align: center; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1 id="title">Link analytics</h1>
+      <div class="muted" id="target"></div>
+    </div>
+    <div class="share">
+      <code id="shareUrl"></code>
+      <button id="copy">Copy link</button>
+      <a class="btn" id="csv">Download CSV</a>
+      <a class="btn" id="all">All links</a>
+    </div>
+  </header>
+  <div id="app"><div class="empty">Loading…</div></div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const int = (n) => Math.round(n).toLocaleString('en-IN');
+  const pct = (n) => (n * 100).toFixed(0) + '%';
+  const key = new URLSearchParams(location.search).get('key') || '';
+  const slug = decodeURIComponent(location.pathname.split('/').pop());
+  const api = (p) => `/api/links/${encodeURIComponent(slug)}${p}?key=${encodeURIComponent(key)}`;
+  const time = (ms) => new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+  const LOC_LABEL = { granted: 'Allowed', denied: 'Blocked', no_response: 'Ignored the popup', skipped: 'Tapped "continue without"',
+    unsupported: 'Browser could not ask', error: 'Allowed, but no position', 'not asked': 'Not asked (popup off / left early)' };
+  $('csv').href = api('/clicks.csv');
+  $('all').href = `/admin?key=${encodeURIComponent(key)}`;
+
+  function table(rows, label, total) {
+    if (!rows.length) return '<p class="muted">No data yet.</p>';
+    const max = Math.max(...rows.map((r) => r.visitors));
+    return `<table><thead><tr><th>${label}</th><th>Visitors</th><th class="num">Share</th><th class="num">Clicks</th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td>${esc(r.key)}</td>
+        <td><div class="barcell" title="${esc(r.key)}: ${int(r.visitors)} visitors, ${int(r.clicks)} clicks">
+          <div class="bar"><span style="width:${Math.max(2, (r.visitors / max) * 100)}%"></span></div><span class="n">${int(r.visitors)}</span></div></td>
+        <td class="num">${pct(r.visitors / total)}</td><td class="num">${int(r.clicks)}</td></tr>`).join('')}
+    </tbody></table>`;
+  }
+
+  async function load() {
+    const res = await fetch(api('/stats'));
+    if (!res.ok) { $('app').innerHTML = `<div class="empty">${res.status === 401 ? 'Wrong or missing key in the URL.' : 'Link not found.'}</div>`; return; }
+    const d = await res.json();
+    const share = `${d.publicUrl}/go/${d.link.slug}`;
+    $('title').textContent = `Analytics: ${d.link.slug}`;
+    $('target').textContent = `Redirects to ${d.link.target}`;
+    $('shareUrl').textContent = share;
+    $('copy').onclick = () => navigator.clipboard.writeText(share).then(() => { $('copy').textContent = 'Copied'; setTimeout(() => ($('copy').textContent = 'Copy link'), 1500); });
+
+    const t = d.totals;
+    if (!t.clicks) {
+      $('app').innerHTML = `<div class="panel empty">No clicks yet. Share <b>${esc(share)}</b>; this page updates every 15 seconds.</div>`;
+      return;
+    }
+    const g = d.groups;
+    const mobile = (g.device_type.find((r) => r.key === 'mobile') || { visitors: 0 }).visitors;
+    const topBrand = g.brand.find((r) => r.key !== 'Unknown');
+    $('app').innerHTML = `
+      <div class="tiles">
+        <div class="tile"><div class="label">Clicks</div><div class="value">${int(t.clicks)}</div></div>
+        <div class="tile"><div class="label">Unique visitors</div><div class="value">${int(t.visitors)}</div></div>
+        <div class="tile"><div class="label">On mobile</div><div class="value">${pct(mobile / t.visitors)}</div></div>
+        <div class="tile"><div class="label">Shared exact location</div><div class="value">${t.asked ? pct(t.gps / t.asked) : '–'}</div>
+          <div class="sub">${int(t.gps)} of ${int(t.asked)} asked</div></div>
+        <div class="tile"><div class="label">Top brand</div><div class="value">${esc(topBrand ? topBrand.key : '–')}</div>
+          ${topBrand ? `<div class="sub">${pct(topBrand.visitors / t.visitors)} of visitors</div>` : ''}</div>
+      </div>
+      <div class="grid">
+        <div class="panel"><h2>Brand</h2>${table(g.brand, 'Brand', t.visitors)}</div>
+        <div class="panel"><h2>Device type</h2>${table(g.device_type, 'Device', t.visitors)}</div>
+        <div class="panel"><h2>Model</h2>${table(g.model, 'Model', t.visitors)}</div>
+        <div class="panel"><h2>Operating system</h2>${table(g.os, 'OS', t.visitors)}</div>
+        <div class="panel"><h2>Browser / app</h2>${table(g.browser, 'Browser', t.visitors)}</div>
+        <div class="panel"><h2>Screen size</h2>${table(g.screen, 'Screen', t.visitors)}</div>
+      </div>
+      <div class="grid">
+        <div class="panel"><h2>City</h2>${table(g.city, 'City', t.visitors)}</div>
+        <div class="panel"><h2>State</h2>${table(g.region, 'State', t.visitors)}</div>
+        <div class="panel"><h2>Location popup answer</h2>${table(g.loc_status.map((r) => ({ ...r, key: LOC_LABEL[r.key] || r.key })), 'Answer', t.visitors)}</div>
+      </div>
+      <p class="muted" style="margin:-4px 0 16px">City and state come from the visitor's internet connection: city-level at best, and on mobile data it can show the operator's hub city. "Exact pin" is the GPS position, only when the visitor tapped Allow.
+        <a href="https://db-ip.com">IP Geolocation by DB-IP</a></p>
+      <div class="panel"><h2>Every click (latest first)</h2>
+        <table><thead><tr><th>Time</th><th>Device</th><th>Brand</th><th>Model</th><th>OS</th><th>Browser</th><th>Screen</th><th>Location</th><th>Language</th></tr></thead><tbody>
+        ${d.clicks.map((c) => `<tr><td>${time(c.created_at)}</td><td>${esc(c.device_type)}</td><td>${esc(c.brand || '–')}</td>
+          <td>${esc(c.model || '–')}</td><td>${esc([c.os, c.os_version].filter(Boolean).join(' ') || '–')}</td>
+          <td>${esc([c.browser, c.browser_version].filter(Boolean).join(' ') || '–')}</td>
+          <td>${c.screen_w ? `${c.screen_w}×${c.screen_h}` : '–'}</td>
+          <td>${esc([c.city, c.region, c.country].filter(Boolean).join(', ') || '–')}${c.gps_lat != null
+            ? ` · <a href="https://www.google.com/maps?q=${c.gps_lat},${c.gps_lng}" target="_blank" rel="noopener">Exact pin${c.gps_accuracy ? ` (±${int(c.gps_accuracy)} m)` : ''}</a>` : ''}</td><td>${esc(c.lang || '–')}</td></tr>`).join('')}
+        </tbody></table></div>`;
+  }
+
+  load().catch((e) => ($('app').innerHTML = `<div class="empty">Failed to load: ${esc(e.message)}</div>`));
+  setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 15000);
+</script>
+</body>
+</html>

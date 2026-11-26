@@ -1,0 +1,19 @@
+{
+  "name": "device-analytics",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MVP: trackable redirect link that records visitor device type, brand and model",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --no-warnings server.js",
+    "geo:update": "node scripts/update-geo.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "maxmind": "^4.3.24",
+    "ua-parser-js": "1.0.39"
+  }
+}
